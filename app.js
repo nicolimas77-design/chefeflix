@@ -1,6 +1,6 @@
 const API_ROOT = '/api/tmdb';
 const IMAGE_ROOT = 'https://image.tmdb.org/t/p';
-const EMBED_ROOT = 'https://myembed.biz';
+const EMBED_ROOT = 'https://myembed.shop';
 
 const app = document.querySelector('#app');
 const header = document.querySelector('#site-header');
@@ -610,27 +610,30 @@ async function renderShow(id, watch, requestId) {
   if (requestId !== state.requestId) return;
   state.season = season;
   setTitle(titleOf(show));
-  const listUrl = `${EMBED_ROOT}/serie/${show.id}`;
+  const firstEpisode = season?.episodes?.[0]?.episode_number;
+  const listUrl = firstSeason !== undefined && firstEpisode !== undefined
+    ? `${EMBED_ROOT}/serie/${show.id}/${firstSeason}/${firstEpisode}`
+    : 'about:blank';
   app.innerHTML = `
     ${detailHero(show, 'tv')}
     <section class="watch-section" id="player">
       <button class="tv-mode-exit" type="button" data-tv-exit>Sair do Modo TV</button>
       <p class="tv-mode-tip">Espelhe a tela na TV e gire o aparelho para a horizontal</p>
-      <div class="section-title"><div class="eyebrow">Temporadas e episódios</div><h2>Escolha o que assistir</h2><p>Selecione um episódio para abrir diretamente ou use a lista do próprio player.</p></div>
+      <div class="section-title"><div class="eyebrow">Temporadas e episódios</div><h2>Escolha o que assistir</h2><p>Selecione uma temporada e um episódio para assistir.</p></div>
       <div class="episodes-layout">
         <aside class="episode-panel">
           <div class="season-control">
             <label for="season-select">Temporada</label>
             <select id="season-select" ${firstSeason === undefined ? 'disabled' : ''}>${seasonOptions(show, firstSeason)}</select>
           </div>
-          <div class="episode-list" id="episode-list">${episodeItems(season?.episodes)}</div>
+          <div class="episode-list" id="episode-list">${episodeItems(season?.episodes, firstEpisode)}</div>
         </aside>
         <div class="player-column">
           <div class="player-shell" data-player>
             ${playerFrame(listUrl, titleOf(show))}
             <div class="player-bar">
-              <span class="player-status">Lista de episódios do player</span>
-              <div class="source-buttons"><button class="source-button active" data-player-url="${listUrl}" data-source="Lista de episódios do player">Abrir lista do player</button><button class="source-button tv-mode-button" type="button" data-tv-enter>Modo TV</button></div>
+              <span class="player-status">${firstEpisode !== undefined ? `Temporada ${firstSeason}, episódio ${firstEpisode}` : 'Selecione um episódio'}</span>
+              <div class="source-buttons"><button class="source-button active" data-player-url="${listUrl}" data-source="Primeiro episódio" ${firstEpisode === undefined ? 'disabled' : ''}>Primeiro episódio</button><button class="source-button tv-mode-button" type="button" data-tv-enter>Modo TV</button></div>
             </div>
           </div>
           ${embedNotice()}
