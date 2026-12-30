@@ -838,10 +838,13 @@ document.addEventListener('fullscreenchange', () => {
   if (state.tvMode?.fullscreenActive && !document.fullscreenElement) exitTvMode(true);
 });
 function createChefeflixAccount(url, key) {
-  let client, session = null, current = null, loadFailed = false, adminPage = 1, view = 'watchlist', recovery = false;
+  let client, session = null, current = null, loadFailed = false, adminPage = 1, view = 'watchlist';
+  let progress = null;
+  const progressLimit = 86400;
   const esc = escapeHtml;
   const css = document.createElement('style');
   css.textContent = `.cf-account{max-width:1150px;margin:0 auto;padding:110px 24px 50px}.cf-account h1{font-size:clamp(28px,4vw,48px);margin:0 0 12px}.cf-account h2{margin:24px 0 12px}.cf-account p{color:#b7b9c3;line-height:1.6}.cf-box{background:#151821;border:1px solid #303441;border-radius:16px;padding:20px;margin:18px 0}.cf-form{display:grid;gap:12px;max-width:440px}.cf-form label{font-size:13px;font-weight:600;display:grid;gap:6px}.cf-form input{width:100%;border:1px solid #363b49;background:#0c0f17;color:#f8f8fc;padding:12px;border-radius:8px;font:inherit}.cf-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.cf-msg{font-size:13px;margin-top:10px;color:#c4b5fd!important;min-height:1em}.cf-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}.cf-tabs button.active{background:#7443e1;color:white}.cf-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:15px}.cf-card{min-width:0;background:#151821;border:1px solid #303441;border-radius:12px;overflow:hidden}.cf-card a{display:block}.cf-card img{width:100%;aspect-ratio:2/3;object-fit:cover;display:block}.cf-card-copy{padding:10px}.cf-card-copy strong{display:block;line-height:1.3}.cf-card-copy small{color:#a3a6b1;display:block;margin:6px 0}.cf-card .cf-row{padding:0 10px 10px}.cf-card button{font-size:12px;min-height:34px;border:1px solid #343a4b;background:#202431;color:#fff;border-radius:7px;padding:6px 9px;cursor:pointer}.cf-poster-null{aspect-ratio:2/3;background:#242732;display:grid;place-items:center;color:#a4a6b2}.cf-admin-users{display:grid;gap:12px}.cf-user{border:1px solid #303441;background:#151821;border-radius:12px;padding:16px;min-width:0}.cf-user strong{overflow-wrap:anywhere;display:block}.cf-user .cf-form{display:flex;align-items:end;flex-wrap:wrap;margin-top:12px}.cf-user .cf-form label{flex:1;min-width:180px}.cf-user .cf-form button{white-space:nowrap}.cf-home{margin:16px 0 34px}.cf-home .cf-list{grid-template-columns:repeat(auto-fill,minmax(138px,1fr))}.cf-detail-note{margin-top:10px!important}.cf-link{white-space:nowrap}.cf-muted{color:#b7b9c3;font-size:13px}@media(max-width:700px){.cf-account{padding:90px 16px 35px}.cf-list{grid-template-columns:repeat(2,minmax(0,1fr))}.cf-home .cf-list{grid-template-columns:repeat(2,minmax(0,1fr))}.cf-user .cf-form{display:grid}.cf-box{padding:15px}}`;
+  css.textContent+=' .cf-progress{padding:14px;margin:12px 0;display:grid;gap:8px}.cf-progress strong{color:#d8c8ff;font-size:18px}.cf-progress input{max-width:100px;background:#0c0f17;color:white;padding:8px;border:1px solid #363b49;border-radius:6px}.cf-progress p{margin:0}.cf-progress small{color:#b7b9c3}.cf-progress label{display:flex;align-items:center;gap:6px}';
   document.head.append(css);
   const button = (label, attr='', primary=false) => `<button type="button" class="button ${primary?'button-violet':'button-secondary'}" ${attr}>${esc(label)}</button>`;
   const shell = (title, body) => `<section class="cf-account"><h1>${esc(title)}</h1>${body}<p class="cf-msg" data-cf-message role="status"></p></section>`;
@@ -863,7 +866,7 @@ function createChefeflixAccount(url, key) {
     client = createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
     const initial=await client.auth.getSession();session=initial.data.session;
     client.auth.onAuthStateChange((event, next)=>{
-      session=next; if(event==='PASSWORD_RECOVERY'){recovery=true;setTimeout(()=>{location.hash='#/account';renderAccount();},0);}
+      if(session?.user?.id!==next?.user?.id) { progress=null; } session=next;
       setTimeout(refreshNav,0);
     });
     refreshNav();
@@ -875,9 +878,9 @@ function createChefeflixAccount(url, key) {
     setActiveNav('account');setTitle('Minha conta');await ready;
     if(loadFailed){app.innerHTML=shell('Minha conta','<p>Serviço de conta indisponível. Recarregue a página.</p>');return;}
     if(session){
-      app.innerHTML=shell(recovery?'Nova senha':'Minha conta',`<div class="cf-box"><p>Conectado como <strong>${esc(session.user.email||'')}</strong></p>${accountMenu()}</div><div class="cf-box"><h2>Alterar minha senha</h2><form class="cf-form" data-cf-form="password"><label>Nova senha<input name="password" required type="password" minlength="10" maxlength="72" autocomplete="new-password"></label><label>Confirme a nova senha<input name="confirm" required type="password" minlength="10" maxlength="72" autocomplete="new-password"></label><button class="button button-violet" type="submit">Salvar senha</button></form></div>`);
+      app.innerHTML=shell('Minha conta',`<div class="cf-box"><p>Conectado como <strong>${esc(session.user.user_metadata?.username||session.user.email||'')}</strong></p>${accountMenu()}</div><div class="cf-box"><h2>Alterar minha senha</h2><form class="cf-form" data-cf-form="password"><label>Nova senha<input name="password" required type="password" minlength="10" maxlength="72" autocomplete="new-password"></label><label>Confirme a nova senha<input name="confirm" required type="password" minlength="10" maxlength="72" autocomplete="new-password"></label><button class="button button-violet" type="submit">Salvar senha</button></form></div>`);
     }else{
-      app.innerHTML=shell('Bem-vindo ao CHEFEFLIX',`<div class="cf-box"><h2>Entrar</h2><form class="cf-form" data-cf-form="login"><label>E-mail<input name="email" required type="email" autocomplete="email"></label><label>Senha<input name="password" required type="password" autocomplete="current-password"></label><button class="button button-violet" type="submit">Entrar</button></form></div><div class="cf-box"><h2>Criar conta</h2><form class="cf-form" data-cf-form="signup"><label>E-mail<input name="email" required type="email" autocomplete="email"></label><label>Senha<input name="password" required type="password" minlength="10" maxlength="72" autocomplete="new-password"></label><button class="button button-violet" type="submit">Criar conta</button></form><p class="cf-muted">Confirme o e-mail enviado para ativar a conta.</p></div><div class="cf-box"><h2>Esqueci minha senha</h2><form class="cf-form" data-cf-form="recover"><label>E-mail<input name="email" required type="email" autocomplete="email"></label><button class="button button-secondary" type="submit">Enviar recuperação</button></form></div>`);
+      app.innerHTML=shell('Bem-vindo ao CHEFEFLIX',`<div class="cf-box"><h2>Entrar</h2><form class="cf-form" data-cf-form="login"><label>E-mail<input name="email" required type="email" autocomplete="email"></label><label>Senha<input name="password" required type="password" autocomplete="current-password"></label><button class="button button-violet" type="submit">Entrar</button></form></div><div class="cf-box"><h2>Criar conta</h2><form class="cf-form" data-cf-form="signup"><label>Nome de usuário<input name="username" required minlength="2" maxlength="50" autocomplete="nickname"></label><label>E-mail<input name="email" required type="email" autocomplete="email"></label><label>Senha<input name="password" required type="password" minlength="10" maxlength="72" autocomplete="new-password"></label><button class="button button-violet" type="submit">Criar conta</button></form></div>`);
     }
   }
   async function rows(table, status) {
@@ -890,7 +893,7 @@ function createChefeflixAccount(url, key) {
     const target=`#/${type}/${id}${kind!=='watchlist'?`?watch=1${type==='tv'?`&season=${season}&episode=${ep}`:''}`:''}`;
     const poster=/^\/[A-Za-z0-9._-]+$/.test(r.poster_path||'')?`<img src="${imageUrl(r.poster_path)}" alt="" loading="lazy">`:'<div class="cf-poster-null">CHEFEFLIX</div>';
     const label=type==='tv'?(ep?`Série · T${season}:E${ep}`:'Série'):'Filme';
-    return `<article class="cf-card"><a href="${target}">${poster}<div class="cf-card-copy"><strong>${esc(r.title)}</strong><small>${label}${r.status==='watched'?' · Assistido':''}</small></div></a><div class="cf-row">${kind==='watchlist'?`<button type="button" data-cf-remove-list="${type}:${id}">Remover</button>`:`<button type="button" data-cf-change-status="${itemKey(r)}" data-status="${r.status==='watched'?'watching':'watched'}">${r.status==='watched'?'Marcar para continuar':'Marcar assistido'}</button><button type="button" data-cf-remove-history="${itemKey(r)}">Remover</button>`}</div></article>`;
+    return `<article class="cf-card"><a href="${target}">${poster}<div class="cf-card-copy"><strong>${esc(r.title)}</strong><small>${label}${r.status==='watched'?' · Assistido':r.progress_seconds!=null?' · Parou aprox. '+formatProgress(r.progress_seconds):''}</small></div></a><div class="cf-row">${kind==='watchlist'?`<button type="button" data-cf-remove-list="${type}:${id}">Remover</button>`:`<button type="button" data-cf-change-status="${itemKey(r)}" data-status="${r.status==='watched'?'watching':'watched'}">${r.status==='watched'?'Marcar para continuar':'Marcar assistido'}</button><button type="button" data-cf-remove-history="${itemKey(r)}">Remover</button>`}</div></article>`;
   }
   function distinctShows(data){const seen=new Set();return data.filter(r=>{let k=r.media_type+':'+r.tmdb_id;if(seen.has(k))return false;seen.add(k);return true;});}
   async function renderLibrary() {
@@ -913,15 +916,47 @@ function createChefeflixAccount(url, key) {
       const h=await client.from('watch_history').select('status').eq('user_id',own()).eq('media_type',target.media_type).eq('tmdb_id',target.tmdb_id).eq('season_number',target.season_number).eq('episode_number',target.episode_number).maybeSingle();if(target!==current)return;if(watchedBtn&&!h.error){watchedBtn.dataset.status=h.data?.status||'';watchedBtn.textContent=h.data?.status==='watched'?'✓ Assistido':'Marcar como assistido';}
     }catch{}
   }
-  function setDetail(item,type,season=0,ep=0,track=false) {
-    current={media_type:type,tmdb_id:Number(item.id),title:titleOf(item),poster_path:item.poster_path||null,season_number:Number(season)||0,episode_number:Number(ep)||0};refreshDetail();if(track)record();
+  // The external iframe has no documented playback events. Only estimate visible session time.
+  function formatProgress(seconds){const v=Math.max(0,Math.floor(Number(seconds)||0));return String(Math.floor(v/60)).padStart(2,'0')+':'+String(v%60).padStart(2,'0');}
+  function progressNow(p){return Math.min(progressLimit, Math.max(0, Math.floor(p.seconds+(p.started==null?0:(performance.now()-p.started)/1000))));}
+  function cacheKey(p){return 'chefeflix-progress-v1:'+p.user+':'+itemKey(p.target);}
+  function rememberProgress(p){if(!p.dirty)return;try{localStorage.setItem(cacheKey(p),JSON.stringify({seconds:progressNow(p),at:p.changed}));}catch{}}
+  function paintProgress(p){if(progress!==p||!p.panel?.isConnected)return;const label=p.panel.querySelector('[data-cf-progress-label]');label.textContent=p.hasTime?'Você parou em aproximadamente '+formatProgress(progressNow(p)):'Nenhum minuto salvo';const btn=p.panel.querySelector('[data-cf-progress-toggle]');btn.textContent=p.started==null?'Iniciar contagem':'Pausar contagem';if(p.panel.querySelector('[data-cf-progress-state]'))p.panel.querySelector('[data-cf-progress-state]').textContent=p.started==null?'Contagem pausada':'Estimando tempo…';}
+  function pauseProgress(p){if(p.started!=null){p.seconds=progressNow(p);p.started=null;p.dirty=true;p.changed=new Date().toISOString();rememberProgress(p);}paintProgress(p);}
+  function startProgress(p){if(!p||progress!==p||p.started!=null||document.hidden||p.finished)return;p.started=performance.now();p.hasTime=true;paintProgress(p);}
+  async function persistProgress(p){if(!p||!p.dirty||p.saving||p.user!==own())return;const seconds=progressNow(p),at=p.changed;rememberProgress(p);p.saving=true;try{
+    const t=p.target, row={...t,user_id:p.user,status:'watching',updated_at:at,progress_seconds:seconds,progress_updated_at:at};
+    const {error:insertError}=await client.from('watch_history').upsert(row,{onConflict:'user_id,media_type,tmdb_id,season_number,episode_number',ignoreDuplicates:true});if(insertError)throw insertError;
+    const {error}=await client.from('watch_history').update({progress_seconds:seconds,progress_updated_at:at,updated_at:at}).eq('user_id',p.user).eq('media_type',t.media_type).eq('tmdb_id',t.tmdb_id).eq('season_number',t.season_number).eq('episode_number',t.episode_number).eq('status','watching').or('progress_updated_at.is.null,progress_updated_at.lte.'+at);if(error)throw error;
+    if(p.changed===at){p.dirty=false;try{localStorage.removeItem(cacheKey(p));}catch{}}
+  }catch(e){if(progress===p)msg('Minuto salvo neste aparelho; sincronização pendente.');}finally{p.saving=false;if(p.dirty&&p.changed!==at)persistProgress(p);}}
+  async function mountProgress(target,track){await ready;if(!own()||target!==current||target.media_type==='tv'&&!target.episode_number)return;const player=app.querySelector('#player .player-shell');if(!player)return;
+    if(app.querySelector('[data-cf-progress]'))app.querySelector('[data-cf-progress]').remove();
+    const panel=document.createElement('div');panel.className='cf-progress cf-box';panel.dataset.cfProgress='1';panel.innerHTML='<strong data-cf-progress-label>Carregando ponto de parada…</strong><div class="cf-row"><button class="button button-secondary" type="button" data-cf-progress-toggle>Iniciar contagem</button><form class="cf-row" data-cf-progress-form><label>Minuto real <input name="minute" placeholder="42:15" pattern="[0-9]{1,4}:[0-5][0-9]" required inputmode="text" aria-label="Minuto e segundo"></label><button class="button button-violet" type="submit">Salvar minuto</button></form></div><small data-cf-progress-state></small><p class="cf-muted">Estimativa da sessão, não do vídeo. Pause a contagem quando pausar o player; ajuste o minuto se avançar ou voltar.</p>';player.before(panel);
+    const p={target,user:own(),panel,seconds:0,started:null,hasTime:false,changed:null,dirty:false,saving:false,finished:false,loaded:false,requested:track};progress=p;
+    try{const {data,error}=await client.from('watch_history').select('progress_seconds,progress_updated_at,status').eq('user_id',p.user).eq('media_type',target.media_type).eq('tmdb_id',target.tmdb_id).eq('season_number',target.season_number).eq('episode_number',target.episode_number).maybeSingle();if(error)throw error;if(progress!==p)return;
+      p.finished=data?.status==='watched';if(data?.progress_seconds!=null){p.seconds=data.progress_seconds;p.hasTime=true;}
+      let saved;try{saved=JSON.parse(localStorage.getItem(cacheKey(p))||'null');}catch{}if(!p.finished&&saved&&Number.isFinite(saved.seconds)&&saved.seconds>=0&&saved.seconds<=progressLimit&&(!data?.progress_updated_at||Date.parse(saved.at)>Date.parse(data.progress_updated_at))){p.seconds=saved.seconds;p.hasTime=true;p.changed=saved.at;p.dirty=true;persistProgress(p);}
+      p.loaded=true;if(p.requested&&!p.finished)startProgress(p);
+    }catch(e){msg(fail(e));}finally{paintProgress(p);}
+    panel.querySelector('[data-cf-progress-toggle]').addEventListener('click',async()=>{if(progress!==p)return;if(p.started!=null){pauseProgress(p);await persistProgress(p);}else{if(p.finished){await record('watching',true);p.finished=false;}await record();startProgress(p);}});
+    panel.querySelector('[data-cf-progress-form]').addEventListener('submit',async e=>{e.preventDefault();if(progress!==p)return;const value=new FormData(e.target).get('minute');const match=/^(\d{1,4}):([0-5]\d)$/.exec(value);if(!match)return;const seconds=Number(match[1])*60+Number(match[2]);if(seconds>progressLimit)return;pauseProgress(p);if(p.finished){await record('watching',true);p.finished=false;}p.seconds=seconds;p.hasTime=true;p.dirty=true;p.changed=new Date().toISOString();paintProgress(p);await persistProgress(p);});
   }
-  function clearDetail(){current=null;}
+  setInterval(()=>{const p=progress;if(!p||p.started==null)return;if(document.hidden){pauseProgress(p);persistProgress(p);return;}paintProgress(p);p.dirty=true;p.changed=new Date().toISOString();rememberProgress(p);if(!p.lastSave||Date.now()-p.lastSave>=15000){p.lastSave=Date.now();persistProgress(p);}},1000);
+  function saveOnExit(){const p=progress;if(!p)return;pauseProgress(p);if(!p.dirty||!session?.access_token)return;rememberProgress(p);const t=p.target,q=new URLSearchParams({user_id:'eq.'+p.user,media_type:'eq.'+t.media_type,tmdb_id:'eq.'+t.tmdb_id,season_number:'eq.'+t.season_number,episode_number:'eq.'+t.episode_number,status:'eq.watching',or:'(progress_updated_at.is.null,progress_updated_at.lte.'+p.changed+')'});fetch(url+'/rest/v1/watch_history?'+q,{method:'PATCH',headers:{apikey:key,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify({progress_seconds:progressNow(p),progress_updated_at:p.changed,updated_at:p.changed}),keepalive:true}).catch(()=>{});}
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)saveOnExit();});
+  window.addEventListener('pagehide',saveOnExit);
+  function setDetail(item,type,season=0,ep=0,track=false) {
+    clearDetail();
+    current={media_type:type,tmdb_id:Number(item.id),title:titleOf(item),poster_path:item.poster_path||null,season_number:Number(season)||0,episode_number:Number(ep)||0};refreshDetail();mountProgress(current,track);if(track)record();
+  }
+  function clearDetail(){if(progress){pauseProgress(progress);persistProgress(progress);progress=null;}current=null;}
   async function record(status='watching', explicit=false) {
     const target=current;if(!target||target.media_type==='tv'&&!target.episode_number)return;
+    if(explicit&&status==='watched'&&progress){pauseProgress(progress);await persistProgress(progress);progress.finished=true;}else if(explicit&&status==='watching'&&progress){progress.finished=false;}
     try{await ready;if(!own()||target!==current)return;const row={...target,user_id:own(),status,updated_at:new Date().toISOString()};if(!explicit){const {error}=await client.from('watch_history').upsert(row,{onConflict:'user_id,media_type,tmdb_id,season_number,episode_number',ignoreDuplicates:true});if(error)throw error;
         const {error:touchError}=await client.from('watch_history').update({updated_at:row.updated_at}).eq('user_id',own()).eq('media_type',target.media_type).eq('tmdb_id',target.tmdb_id).eq('season_number',target.season_number).eq('episode_number',target.episode_number).eq('status','watching');if(touchError)throw touchError;
-      }else{const{error}=await client.from('watch_history').upsert(row,{onConflict:'user_id,media_type,tmdb_id,season_number,episode_number'});if(error)throw error;}if(current===target)refreshDetail();
+      }else{const{error}=await client.from('watch_history').upsert(row,{onConflict:'user_id,media_type,tmdb_id,season_number,episode_number'});if(error)throw error;}if(current===target){refreshDetail();if(!explicit&&progress&&progress.target===target){progress.requested=true;if(progress.loaded)startProgress(progress);}}
     }catch(e){msg(fail(e));}
   }
   async function toggleList() {
@@ -946,9 +981,8 @@ function createChefeflixAccount(url, key) {
     const data=new FormData(f),password=String(data.get('password')||''), mode=f.dataset.cfForm, output=f.closest('.cf-user')?.querySelector('.cf-msg');
     try{await requireClient();let res;const email=String(data.get('email')||'').trim();
       if(mode==='login'){res=await client.auth.signInWithPassword({email,password});if(res.error)throw res.error;session=res.data.session;refreshNav();location.hash='#/library';}
-      else if(mode==='signup'){res=await client.auth.signUp({email,password,options:{emailRedirectTo:location.origin+'/'}});if(res.error)throw res.error;session=res.data.session;f.reset();if(session){refreshNav();location.hash='#/library';}else msg('Confira seu e-mail para confirmar o cadastro.');}
-      else if(mode==='recover'){res=await client.auth.resetPasswordForEmail(email,{redirectTo:location.origin+'/'});if(res.error)throw res.error;f.reset();msg('Se houver uma conta, você receberá o link de recuperação.');}
-      else if(mode==='password'){if(password!==String(data.get('confirm')))throw Error('As senhas não coincidem.');res=await client.auth.updateUser({password});if(res.error)throw res.error;f.reset();recovery=false;msg('Senha alterada.');}
+      else if(mode==='signup'){const username=String(data.get('username')||'').trim();if(username.length<2||username.length>50)throw Error('Informe um nome de usuário entre 2 e 50 caracteres.');res=await client.auth.signUp({email,password,options:{data:{username}}});if(res.error)throw res.error;session=res.data.session;f.reset();if(session){refreshNav();location.hash='#/library';}else msg('Conta criada. Entre com seu e-mail e senha.');}
+      else if(mode==='password'){if(password!==String(data.get('confirm')))throw Error('As senhas não coincidem.');res=await client.auth.updateUser({password});if(res.error)throw res.error;f.reset();msg('Senha alterada.');}
       else if(mode==='admin-reset'){await adminRequest({action:'reset',userId:f.dataset.user,password});f.reset();msg('Senha redefinida com sucesso.',output);}
     }catch(err){msg(fail(err),output);}finally{submit.disabled=false;}
   }
@@ -960,7 +994,7 @@ function createChefeflixAccount(url, key) {
     try{
       if(el.hasAttribute('data-cf-list'))await toggleList();
       else if(el.hasAttribute('data-cf-watched')){await ready;if(!own()){location.hash='#/account';return;}await record(el.dataset.status==='watched'?'watching':'watched',true);}
-      else if(el.hasAttribute('data-cf-logout')){await requireClient();const {error}=await client.auth.signOut();if(error)throw error;session=null;refreshNav();location.hash='#/account';renderAccount();}
+      else if(el.hasAttribute('data-cf-logout')){if(progress){pauseProgress(progress);await persistProgress(progress);}await requireClient();const {error}=await client.auth.signOut();if(error)throw error;session=null;refreshNav();location.hash='#/account';renderAccount();}
       else if(el.dataset.cfTab){view=el.dataset.cfTab;await renderLibrary();}
       else if(el.dataset.cfAdminPage){adminPage=Math.max(1,adminPage+Number(el.dataset.cfAdminPage));await renderAdmin();}
       else {await requireUser();const raw=el.dataset.cfRemoveList||el.dataset.cfChangeStatus||el.dataset.cfRemoveHistory;const [type,id,season,ep]=raw.split(':');let q=el.dataset.cfRemoveList?client.from('watchlist').delete():el.dataset.cfRemoveHistory?client.from('watch_history').delete():client.from('watch_history').update({status:el.dataset.status,updated_at:new Date().toISOString()});q=q.eq('user_id',own()).eq('media_type',type).eq('tmdb_id',Number(id));if(!el.dataset.cfRemoveList)q=q.eq('season_number',Number(season)).eq('episode_number',Number(ep));const{error}=await q;if(error)throw error;if(currentRoute().parts[0]==='library')await renderLibrary();else await mountHome(state.requestId);}
@@ -970,4 +1004,4 @@ function createChefeflixAccount(url, key) {
 }
 const cfAccount = createChefeflixAccount("https://zchpdmrlgmmfyocwvdmm.supabase.co", "sb_publishable_7XSuQhyZ5QS5OwzkNO9Ldw_3oz2OxgT");
 window.addEventListener('hashchange', route);
-if (location.hash.includes('access_token=') || location.hash.includes('type=recovery')) cfAccount.ready.then(()=>{if(location.hash.includes('access_token='))location.hash='#/account';else route();});else route();
+route();
