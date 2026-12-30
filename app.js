@@ -153,7 +153,7 @@ function makePreviewPanel(){
   if(previewPanel)return previewPanel;
   previewPanel=document.createElement('aside');previewPanel.className='cf-title-preview';previewPanel.hidden=true;
   previewPanel.setAttribute('aria-label','Prévia do título');previewPanel.setAttribute('role','region');
-  previewPanel.addEventListener('pointerenter',()=>{clearTimeout(previewCloseTimer);});
+  previewPanel.addEventListener('pointerenter',()=>{clearTimeout(previewCloseTimer);clearTimeout(previewOpenTimer);previewPending=null;});
   previewPanel.addEventListener('pointerleave',event=>{if(previewSource?.contains(event.relatedTarget))return;schedulePreviewClose();});
   previewPanel.addEventListener('focusin',()=>clearTimeout(previewCloseTimer));
   previewPanel.addEventListener('focusout',event=>{if(!previewPanel.contains(event.relatedTarget)&&!previewSource?.contains(event.relatedTarget))schedulePreviewClose();});
@@ -176,8 +176,11 @@ function positionPreview(source){
   const topLimit=Math.max(12,headerBottom+8),bottomLimit=window.innerHeight-12;
   previewPanel.style.maxHeight=Math.max(170,bottomLimit-topLimit)+'px';
   const box=previewPanel.getBoundingClientRect(),width=box.width,height=box.height;
-  previewPanel.style.left=Math.min(Math.max(12,rect.left+(rect.width-width)/2),Math.max(12,window.innerWidth-width-12))+'px';
-  previewPanel.style.top=Math.min(Math.max(topLimit,rect.top+(rect.height-height)/2),Math.max(topLimit,bottomLimit-height))+'px';
+  const gap=10, right=rect.right+gap, left=rect.left-width-gap;
+  // Open beside the poster: right by default, flip only when the viewport has no room.
+  const x=right+width<=window.innerWidth-12?right:left>=12?left:Math.min(Math.max(12,right),Math.max(12,window.innerWidth-width-12));
+  previewPanel.style.left=x+'px';
+  previewPanel.style.top=Math.min(Math.max(topLimit,rect.top),Math.max(topLimit,bottomLimit-height))+'px';
 }
 function previewImage(path,size){return typeof path==='string'&&/^\/[A-Za-z0-9._-]+$/.test(path)?imageUrl(path,size):'';}
 function paintPreview(source,item,loading=false){
@@ -216,9 +219,10 @@ async function openTitlePreview(source){
   catch{if(previewVersion===version&&previewSource===source&&!previewPanel.hidden&&!previewPanel.contains(document.activeElement))paintPreview(source,known,false);}
 }
 function scheduleTitlePreview(source){
-  if(previewSource===source){clearTimeout(previewCloseTimer);return;}
+  clearTimeout(previewCloseTimer);
+  if(previewSource===source){clearTimeout(previewOpenTimer);previewPending=null;return;}
   if(previewPending===source)return;
-  closeTitlePreview();previewPending=source;
+  clearTimeout(previewOpenTimer);previewPending=source;
   previewOpenTimer=setTimeout(()=>openTitlePreview(source),320);
 }
 document.addEventListener('pointerover',event=>{
