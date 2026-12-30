@@ -115,13 +115,14 @@ function posterMarkup(item) {
 /* Floating title preview — independent of the scrolling rails and poster grids. */
 const previewCache = new Map();
 let previewPanel = null, previewSource = null, previewPending = null;
-let previewOpenTimer = 0, previewCloseTimer = 0, previewVersion = 0;
+let previewOpenTimer = 0, previewCloseTimer = 0, previewHideTimer = 0, previewVersion = 0;
 let previewIgnoreFocus = false;
 const previewStyle = document.createElement('style');
 previewStyle.textContent = `
-.cf-title-preview{position:fixed;z-index:80;width:min(356px,calc(100vw - 24px));max-height:calc(100dvh - 88px);overflow:auto;overscroll-behavior:contain;color:#f8f8fc;background:#171923;border:1px solid #3a354b;border-radius:15px;box-shadow:0 20px 65px #000c;isolation:isolate;animation:cf-preview-in .14s ease-out;scrollbar-width:thin}
+.cf-title-preview{position:fixed;z-index:80;width:min(356px,calc(100vw - 24px));max-height:calc(100dvh - 88px);overflow:auto;overscroll-behavior:contain;color:#f8f8fc;background:#171923;border:1px solid #3a354b;border-radius:15px;box-shadow:0 20px 65px #000c;isolation:isolate;opacity:0;transform:translateX(var(--cf-preview-shift,-10px)) scale(.985);transform-origin:var(--cf-preview-origin,left center);pointer-events:none;transition:opacity .20s ease,transform .24s cubic-bezier(.2,.75,.25,1);scrollbar-width:thin}
 .cf-title-preview[hidden]{display:none!important}
-@keyframes cf-preview-in{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:scale(1)}}
+.cf-title-preview.is-open{opacity:1;transform:translateX(0) scale(1);pointer-events:auto}
+.cf-title-preview.cf-preview-reset{transition:none!important}
 .cf-preview-image{position:relative;aspect-ratio:16/9;overflow:hidden;background:#222432;display:grid;place-items:center}
 .cf-preview-image img{width:100%;height:100%;object-fit:cover;display:block}
 .cf-preview-image.is-poster img{object-position:center 25%}
@@ -140,7 +141,7 @@ previewStyle.textContent = `
 .cf-preview-more{color:#f4f1ff;background:#262735;border:1px solid #454354}
 .cf-preview-more:hover{background:#373648}
 .cf-preview-actions a:focus-visible{outline:2px solid #c4b5fd;outline-offset:2px}
-@media(prefers-reduced-motion:reduce){.cf-title-preview{animation:none}}
+@media(prefers-reduced-motion:reduce){.cf-title-preview{transition:none;transform:none}}
 `;
 document.head.append(previewStyle);
 function rememberPreview(item,type){
@@ -151,19 +152,23 @@ function rememberPreview(item,type){
 }
 function makePreviewPanel(){
   if(previewPanel)return previewPanel;
-  previewPanel=document.createElement('aside');previewPanel.className='cf-title-preview';previewPanel.hidden=true;
+  previewPanel=document.createElement('aside');previewPanel.className='cf-title-preview';previewPanel.hidden=true;previewPanel.inert=true;previewPanel.setAttribute('aria-hidden','true');
   previewPanel.setAttribute('aria-label','Prévia do título');previewPanel.setAttribute('role','region');
   previewPanel.addEventListener('pointerenter',()=>{clearTimeout(previewCloseTimer);clearTimeout(previewOpenTimer);previewPending=null;});
   previewPanel.addEventListener('pointerleave',event=>{if(previewSource?.contains(event.relatedTarget))return;schedulePreviewClose();});
   previewPanel.addEventListener('focusin',()=>clearTimeout(previewCloseTimer));
   previewPanel.addEventListener('focusout',event=>{if(!previewPanel.contains(event.relatedTarget)&&!previewSource?.contains(event.relatedTarget))schedulePreviewClose();});
-  previewPanel.addEventListener('click',event=>{if(event.target.closest('a[href]'))closeTitlePreview();});
   document.body.append(previewPanel);return previewPanel;
 }
-function closeTitlePreview(){
+function closeTitlePreview(immediate=false){
   clearTimeout(previewOpenTimer);clearTimeout(previewCloseTimer);previewVersion++;previewPending=null;
   if(previewSource)previewSource.removeAttribute('aria-expanded');
-  previewSource=null;if(previewPanel){previewPanel.hidden=true;previewPanel.replaceChildren();}
+  previewSource=null;const panel=previewPanel;if(!panel)return;
+  if(!immediate&&!panel.classList.contains('is-open'))return;
+  clearTimeout(previewHideTimer);panel.classList.remove('is-open');panel.inert=true;panel.setAttribute('aria-hidden','true');
+  const finish=()=>{if(panel.classList.contains('is-open'))return;panel.hidden=true;panel.replaceChildren();delete panel.dataset.previewKey;};
+  if(immediate||matchMedia('(prefers-reduced-motion: reduce)').matches)finish();
+  else previewHideTimer=setTimeout(finish,245);
 }
 function schedulePreviewClose(){
   clearTimeout(previewOpenTimer);previewPending=null;clearTimeout(previewCloseTimer);
@@ -175,10 +180,11 @@ function positionPreview(source){
   const headerBottom=header?.getBoundingClientRect().bottom||0;
   const topLimit=Math.max(12,headerBottom+8),bottomLimit=window.innerHeight-12;
   previewPanel.style.maxHeight=Math.max(170,bottomLimit-topLimit)+'px';
-  const box=previewPanel.getBoundingClientRect(),width=box.width,height=box.height;
+  const width=previewPanel.offsetWidth,height=previewPanel.offsetHeight;
   const gap=10, right=rect.right+gap, left=rect.left-width-gap;
   // Open beside the poster: right by default, flip only when the viewport has no room.
   const x=right+width<=window.innerWidth-12?right:left>=12?left:Math.min(Math.max(12,right),Math.max(12,window.innerWidth-width-12));
+  const opensLeft=x+width<=rect.left;previewPanel.style.setProperty('--cf-preview-shift',opensLeft?'10px':'-10px');previewPanel.style.setProperty('--cf-preview-origin',opensLeft?'right center':'left center');
   previewPanel.style.left=x+'px';
   previewPanel.style.top=Math.min(Math.max(topLimit,rect.top),Math.max(topLimit,bottomLimit-height))+'px';
 }
@@ -195,6 +201,10 @@ function paintPreview(source,item,loading=false){
   const detail='#/'+type+'/'+id;
   const original=new URLSearchParams((source.getAttribute('href')||'').split('?')[1]||'');
   original.set('watch','1');
+  const key=source.dataset.cfPreview,entering=panel.hidden||panel.dataset.previewKey!==key||!panel.classList.contains('is-open');
+  clearTimeout(previewHideTimer);
+  if(entering){panel.classList.add('cf-preview-reset');panel.classList.remove('is-open');}
+  panel.dataset.previewKey=key;
   panel.innerHTML='';const visualEl=document.createElement('div');visualEl.className='cf-preview-image'+(backdrop?'':' is-poster');
   if(visual){const img=document.createElement('img');img.src=visual;img.alt='';img.addEventListener('error',()=>{img.remove();});visualEl.append(img);}
   else visualEl.innerHTML='<span class="brand-mark" aria-hidden="true"><i></i><b></b></span>';
@@ -202,6 +212,8 @@ function paintPreview(source,item,loading=false){
   const content=document.createElement('div');content.className='cf-preview-content';
   content.innerHTML='<h2>'+escapeHtml(title)+'</h2><div class="cf-preview-meta"><span>'+(type==='movie'?'Filme':'Série')+'</span>'+(year==='Ano indisponível'?'':'<span>· '+escapeHtml(year)+'</span>')+(rating?'<span class="rating">'+icons.star+' '+escapeHtml(rating)+'</span>':'')+'</div><p class="cf-preview-summary">'+escapeHtml(synopsis)+'</p><div class="cf-preview-actions"><a class="cf-preview-play" href="'+escapeHtml(detail+'?'+original.toString())+'">'+icons.play+' Assistir</a><a class="cf-preview-more" href="'+escapeHtml(detail)+'">Mais detalhes</a></div>';
   panel.append(content);panel.hidden=false;positionPreview(source);
+  if(entering){void panel.offsetWidth;panel.classList.remove('cf-preview-reset');void panel.offsetWidth;panel.classList.add('is-open');}
+  panel.inert=false;panel.removeAttribute('aria-hidden');
 }
 async function openTitlePreview(source){
   if(!source.isConnected||!source.dataset.cfPreview||document.body.classList.contains('cf-auth-gate'))return;
@@ -245,8 +257,8 @@ document.addEventListener('keydown',event=>{
   if(event.key==='Tab'&&!event.shiftKey&&event.target===previewSource&&previewPanel&&!previewPanel.hidden){event.preventDefault();previewPanel.querySelector('a')?.focus();}
 });
 document.addEventListener('pointerdown',event=>{if(previewPanel&&!previewPanel.hidden&&!previewPanel.contains(event.target)&&!previewSource?.contains(event.target))closeTitlePreview();});
-window.addEventListener('resize',closeTitlePreview);
-window.addEventListener('scroll',event=>{if(previewPanel?.contains(event.target))return;closeTitlePreview();},{passive:true,capture:true});
+window.addEventListener('resize',()=>closeTitlePreview(true));
+window.addEventListener('scroll',event=>{if(previewPanel?.contains(event.target))return;closeTitlePreview(true);},{passive:true,capture:true});
 
 function mediaCard(item, showTypeBadge = false) {
   const type = typeOf(item);
@@ -863,7 +875,7 @@ function currentRoute() {
 }
 
 async function route() {
-  closeTitlePreview();
+  closeTitlePreview(true);
   const requestId = ++state.requestId;
   const { parts, params } = currentRoute();
   const [section, value] = parts;
