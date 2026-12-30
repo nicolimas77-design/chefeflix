@@ -111,11 +111,145 @@ function posterMarkup(item) {
   return '<div class="no-poster"><span class="brand-mark"><i></i><b></b></span><small>Imagem indisponível</small></div>';
 }
 
+
+/* Floating title preview — independent of the scrolling rails and poster grids. */
+const previewCache = new Map();
+let previewPanel = null, previewSource = null, previewPending = null;
+let previewOpenTimer = 0, previewCloseTimer = 0, previewVersion = 0;
+let previewIgnoreFocus = false;
+const previewStyle = document.createElement('style');
+previewStyle.textContent = `
+.cf-title-preview{position:fixed;z-index:80;width:min(356px,calc(100vw - 24px));max-height:calc(100dvh - 88px);overflow:auto;overscroll-behavior:contain;color:#f8f8fc;background:#171923;border:1px solid #3a354b;border-radius:15px;box-shadow:0 20px 65px #000c;isolation:isolate;animation:cf-preview-in .14s ease-out;scrollbar-width:thin}
+.cf-title-preview[hidden]{display:none!important}
+@keyframes cf-preview-in{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:scale(1)}}
+.cf-preview-image{position:relative;aspect-ratio:16/9;overflow:hidden;background:#222432;display:grid;place-items:center}
+.cf-preview-image img{width:100%;height:100%;object-fit:cover;display:block}
+.cf-preview-image.is-poster img{object-position:center 25%}
+.cf-preview-image::after{content:'';position:absolute;inset:auto 0 0;height:45%;background:linear-gradient(transparent,#171923b0);pointer-events:none}
+.cf-preview-content{padding:17px 18px 18px}
+.cf-preview-content h2{font-size:20px;font-weight:750;line-height:1.2;letter-spacing:-.025em;margin:0 0 9px;color:#fff}
+.cf-preview-meta{display:flex;gap:9px;align-items:center;flex-wrap:wrap;color:#bcb9c8;font-size:12px;margin-bottom:11px}
+.cf-preview-meta .rating{color:#b8a5ff}
+.cf-preview-meta .rating svg{width:13px;height:13px}
+.cf-preview-summary{font-size:13px;line-height:1.55;color:#d0cdd8;margin:0 0 15px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.cf-preview-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.cf-preview-actions a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;border-radius:8px;font-size:13px;font-weight:700;padding:9px 8px;text-align:center}
+.cf-preview-actions a svg{width:15px;height:15px;fill:currentColor}
+.cf-preview-play{color:#0e0d15;background:#9b89ff;border:1px solid #9b89ff}
+.cf-preview-play:hover{background:#c0b3ff}
+.cf-preview-more{color:#f4f1ff;background:#262735;border:1px solid #454354}
+.cf-preview-more:hover{background:#373648}
+.cf-preview-actions a:focus-visible{outline:2px solid #c4b5fd;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.cf-title-preview{animation:none}}
+`;
+document.head.append(previewStyle);
+function rememberPreview(item,type){
+  const id=Number(item.id);if(!['movie','tv'].includes(type)||!Number.isSafeInteger(id)||id<=0)return;
+  const key=type+':'+id,old=previewCache.get(key);
+  previewCache.set(key,{...old,...item,type});
+  if(previewCache.size>650)previewCache.delete(previewCache.keys().next().value);
+}
+function makePreviewPanel(){
+  if(previewPanel)return previewPanel;
+  previewPanel=document.createElement('aside');previewPanel.className='cf-title-preview';previewPanel.hidden=true;
+  previewPanel.setAttribute('aria-label','Prévia do título');previewPanel.setAttribute('role','region');
+  previewPanel.addEventListener('pointerenter',()=>{clearTimeout(previewCloseTimer);});
+  previewPanel.addEventListener('pointerleave',event=>{if(previewSource?.contains(event.relatedTarget))return;schedulePreviewClose();});
+  previewPanel.addEventListener('focusin',()=>clearTimeout(previewCloseTimer));
+  previewPanel.addEventListener('focusout',event=>{if(!previewPanel.contains(event.relatedTarget)&&!previewSource?.contains(event.relatedTarget))schedulePreviewClose();});
+  previewPanel.addEventListener('click',event=>{if(event.target.closest('a[href]'))closeTitlePreview();});
+  document.body.append(previewPanel);return previewPanel;
+}
+function closeTitlePreview(){
+  clearTimeout(previewOpenTimer);clearTimeout(previewCloseTimer);previewVersion++;previewPending=null;
+  if(previewSource)previewSource.removeAttribute('aria-expanded');
+  previewSource=null;if(previewPanel){previewPanel.hidden=true;previewPanel.replaceChildren();}
+}
+function schedulePreviewClose(){
+  clearTimeout(previewOpenTimer);previewPending=null;clearTimeout(previewCloseTimer);
+  previewCloseTimer=setTimeout(()=>{if(previewPanel?.contains(document.activeElement)||previewSource?.matches(':focus-visible'))return;closeTitlePreview();},200);
+}
+function positionPreview(source){
+  if(!source.isConnected||!previewPanel||previewPanel.hidden)return;
+  const rect=(source.querySelector('.poster, img, .cf-poster-null')||source).getBoundingClientRect();
+  const headerBottom=header?.getBoundingClientRect().bottom||0;
+  const topLimit=Math.max(12,headerBottom+8),bottomLimit=window.innerHeight-12;
+  previewPanel.style.maxHeight=Math.max(170,bottomLimit-topLimit)+'px';
+  const box=previewPanel.getBoundingClientRect(),width=box.width,height=box.height;
+  previewPanel.style.left=Math.min(Math.max(12,rect.left+(rect.width-width)/2),Math.max(12,window.innerWidth-width-12))+'px';
+  previewPanel.style.top=Math.min(Math.max(topLimit,rect.top+(rect.height-height)/2),Math.max(topLimit,bottomLimit-height))+'px';
+}
+function previewImage(path,size){return typeof path==='string'&&/^\/[A-Za-z0-9._-]+$/.test(path)?imageUrl(path,size):'';}
+function paintPreview(source,item,loading=false){
+  if(previewSource!==source||!source.isConnected)return;
+  const panel=makePreviewPanel(),[type,id]=source.dataset.cfPreview.split(':');
+  const data=item||{},title=data.title||data.name||source.querySelector('h3,strong')?.textContent||'Título';
+  const backdrop=previewImage(data.backdrop_path,'w780'),poster=previewImage(data.poster_path,'w500')||source.querySelector('img')?.getAttribute('src')||'';
+  const visual=backdrop||(/^https:\/\/image\.tmdb\.org\/t\/p\//.test(poster)?poster:'');
+  const rating=formatRating(data.vote_average);
+  const year=yearOf(data);
+  const synopsis=data.overview?.trim()||(loading?'Carregando sinopse…':'Sinopse indisponível para este título.');
+  const detail='#/'+type+'/'+id;
+  const original=new URLSearchParams((source.getAttribute('href')||'').split('?')[1]||'');
+  original.set('watch','1');
+  panel.innerHTML='';const visualEl=document.createElement('div');visualEl.className='cf-preview-image'+(backdrop?'':' is-poster');
+  if(visual){const img=document.createElement('img');img.src=visual;img.alt='';img.addEventListener('error',()=>{img.remove();});visualEl.append(img);}
+  else visualEl.innerHTML='<span class="brand-mark" aria-hidden="true"><i></i><b></b></span>';
+  panel.append(visualEl);
+  const content=document.createElement('div');content.className='cf-preview-content';
+  content.innerHTML='<h2>'+escapeHtml(title)+'</h2><div class="cf-preview-meta"><span>'+(type==='movie'?'Filme':'Série')+'</span>'+(year==='Ano indisponível'?'':'<span>· '+escapeHtml(year)+'</span>')+(rating?'<span class="rating">'+icons.star+' '+escapeHtml(rating)+'</span>':'')+'</div><p class="cf-preview-summary">'+escapeHtml(synopsis)+'</p><div class="cf-preview-actions"><a class="cf-preview-play" href="'+escapeHtml(detail+'?'+original.toString())+'">'+icons.play+' Assistir</a><a class="cf-preview-more" href="'+escapeHtml(detail)+'">Mais detalhes</a></div>';
+  panel.append(content);panel.hidden=false;positionPreview(source);
+}
+async function openTitlePreview(source){
+  if(!source.isConnected||!source.dataset.cfPreview||document.body.classList.contains('cf-auth-gate'))return;
+  clearTimeout(previewCloseTimer);clearTimeout(previewOpenTimer);
+  if(previewSource===source&&previewPanel&&!previewPanel.hidden)return;
+  if(previewSource)previewSource.removeAttribute('aria-expanded');
+  previewSource=source;previewPending=null;const version=++previewVersion;
+  const key=source.dataset.cfPreview,[type,id]=key.split(':');
+  if(!['movie','tv'].includes(type)||!/^\d+$/.test(id))return;
+  source.setAttribute('aria-expanded','true');const known=previewCache.get(key);
+  const needsDetails=!known||!known.overview||!known.backdrop_path;
+  paintPreview(source,known,needsDetails);
+  if(!needsDetails)return;
+  try{const data=await api('/'+type+'/'+id);rememberPreview(data,type);if(previewVersion===version&&previewSource===source&&!previewPanel.hidden){const focused=previewPanel.contains(document.activeElement);if(!focused)paintPreview(source,data);}}
+  catch{if(previewVersion===version&&previewSource===source&&!previewPanel.hidden&&!previewPanel.contains(document.activeElement))paintPreview(source,known,false);}
+}
+function scheduleTitlePreview(source){
+  if(previewSource===source){clearTimeout(previewCloseTimer);return;}
+  if(previewPending===source)return;
+  closeTitlePreview();previewPending=source;
+  previewOpenTimer=setTimeout(()=>openTitlePreview(source),320);
+}
+document.addEventListener('pointerover',event=>{
+  if(event.pointerType!=='mouse'||!matchMedia('(any-hover: hover)').matches)return;
+  const source=event.target.closest?.('[data-cf-preview]');if(source&&!source.contains(event.relatedTarget))scheduleTitlePreview(source);
+});
+document.addEventListener('pointerout',event=>{
+  const source=event.target.closest?.('[data-cf-preview]');if(!source||source.contains(event.relatedTarget)||previewPanel?.contains(event.relatedTarget))return;
+  if(source===previewSource||source===previewPending)schedulePreviewClose();
+});
+document.addEventListener('focusin',event=>{
+  const source=event.target.closest?.('[data-cf-preview]');
+  if(source&&source.matches(':focus-visible')&&!previewIgnoreFocus)scheduleTitlePreview(source);
+});
+document.addEventListener('focusout',event=>{
+  if(event.target===previewSource||event.target===previewPending){if(!previewPanel?.contains(event.relatedTarget))schedulePreviewClose();}
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&(previewSource||previewPending)){const source=previewSource;const wasInside=previewPanel?.contains(document.activeElement);closeTitlePreview();if(wasInside&&source?.isConnected){previewIgnoreFocus=true;source.focus();previewIgnoreFocus=false;}return;}
+  if(event.key==='Tab'&&!event.shiftKey&&event.target===previewSource&&previewPanel&&!previewPanel.hidden){event.preventDefault();previewPanel.querySelector('a')?.focus();}
+});
+document.addEventListener('pointerdown',event=>{if(previewPanel&&!previewPanel.hidden&&!previewPanel.contains(event.target)&&!previewSource?.contains(event.target))closeTitlePreview();});
+window.addEventListener('resize',closeTitlePreview);
+window.addEventListener('scroll',event=>{if(previewPanel?.contains(event.target))return;closeTitlePreview();},{passive:true,capture:true});
+
 function mediaCard(item, showTypeBadge = false) {
   const type = typeOf(item);
+  rememberPreview(item, type);
   const rating = formatRating(item.vote_average);
   return `
-    <a class="media-card ${showTypeBadge ? 'category-media-card' : ''}" href="#/${type}/${Number(item.id)}" aria-label="Ver detalhes de ${escapeHtml(titleOf(item))}">
+    <a class="media-card ${showTypeBadge ? 'category-media-card' : ''}" href="#/${type}/${Number(item.id)}" data-cf-preview="${type}:${Number(item.id)}" aria-label="Ver detalhes de ${escapeHtml(titleOf(item))}">
       <div class="poster">
         ${posterMarkup(item)}
         ${showTypeBadge ? `<span class="type-badge">${type === 'movie' ? 'Filme' : 'Série'}</span>` : ''}
@@ -725,6 +859,7 @@ function currentRoute() {
 }
 
 async function route() {
+  closeTitlePreview();
   const requestId = ++state.requestId;
   const { parts, params } = currentRoute();
   const [section, value] = parts;
@@ -957,7 +1092,7 @@ function createChefeflixAccount(url, key) {
     const target=`#/${type}/${id}${kind!=='watchlist'?`?watch=1${type==='tv'?`&season=${season}&episode=${ep}`:''}`:''}`;
     const poster=/^\/[A-Za-z0-9._-]+$/.test(r.poster_path||'')?`<img src="${imageUrl(r.poster_path)}" alt="" loading="lazy">`:'<div class="cf-poster-null">CHEFEFLIX</div>';
     const label=type==='tv'?(ep?`Série · T${season}:E${ep}`:'Série'):'Filme';
-    return `<article class="cf-card"><a href="${target}">${poster}<div class="cf-card-copy"><strong>${esc(r.title)}</strong><small>${label}${r.status==='watched'?' · Assistido':r.progress_seconds!=null?' · Parou aprox. '+formatProgress(r.progress_seconds):''}</small></div></a><div class="cf-row">${kind==='watchlist'?`<button type="button" data-cf-remove-list="${type}:${id}">Remover</button>`:`<button type="button" data-cf-change-status="${itemKey(r)}" data-status="${r.status==='watched'?'watching':'watched'}">${r.status==='watched'?'Marcar para continuar':'Marcar assistido'}</button><button type="button" data-cf-remove-history="${itemKey(r)}">Remover</button>`}</div></article>`;
+    return `<article class="cf-card"><a href="${target}" data-cf-preview="${type}:${id}">${poster}<div class="cf-card-copy"><strong>${esc(r.title)}</strong><small>${label}${r.status==='watched'?' · Assistido':r.progress_seconds!=null?' · Parou aprox. '+formatProgress(r.progress_seconds):''}</small></div></a><div class="cf-row">${kind==='watchlist'?`<button type="button" data-cf-remove-list="${type}:${id}">Remover</button>`:`<button type="button" data-cf-change-status="${itemKey(r)}" data-status="${r.status==='watched'?'watching':'watched'}">${r.status==='watched'?'Marcar para continuar':'Marcar assistido'}</button><button type="button" data-cf-remove-history="${itemKey(r)}">Remover</button>`}</div></article>`;
   }
   function distinctShows(data){const seen=new Set();return data.filter(r=>{let k=r.media_type+':'+r.tmdb_id;if(seen.has(k))return false;seen.add(k);return true;});}
   async function renderWatchlist(requestId=state.requestId) {
