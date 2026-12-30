@@ -850,8 +850,12 @@ function exitTvMode(rewindHistory = false) {
   if (rewindHistory && history.state?.chefeflixTvMode) history.back();
 }
 
+const tvMobileQuery=window.matchMedia('(hover: none) and (pointer: coarse)');
+function canUseTvMode(){return tvMobileQuery.matches;}
+tvMobileQuery.addEventListener('change',()=>{if(!canUseTvMode()&&state.tvMode)exitTvMode(true);});
+
 async function enterTvMode(button) {
-  if (state.tvMode) return;
+  if (!canUseTvMode() || state.tvMode) return;
   const section = button.closest('.watch-section');
   if (!section?.querySelector('iframe')) return;
   state.tvMode = { section, fullscreenActive: false };
@@ -1054,6 +1058,7 @@ function createChefeflixAccount(url, key) {
     .cf-saved-empty p{color:#b8b7c2;margin:0;max-width:380px}
     @media(max-width:700px){.cf-saved-page{padding:calc(var(--header-height,66px) + 25px) 16px 48px}.cf-saved-head{display:grid;gap:18px;margin-bottom:20px}.cf-saved-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}.cf-saved-page .cf-card-copy strong{font-size:14px}.cf-saved-filter{padding:8px 14px}.cf-saved-page .cf-card button{min-height:32px}}
   `;
+  css.textContent+=`\n    body.tv-mode .watch-section [data-cf-progress]{display:none!important;}\n    [data-tv-enter]{display:none!important;}\n    @media (hover: none) and (pointer: coarse){[data-tv-enter]{display:inline-block!important;}}\n  `;
   document.head.append(css);
   const button = (label, attr='', primary=false) => `<button type="button" class="button ${primary?'button-violet':'button-secondary'}" ${attr}>${esc(label)}</button>`;
   const shell = (title, body) => `<section class="cf-account"><h1>${esc(title)}</h1>${body}<p class="cf-msg" data-cf-message role="status"></p></section>`;
