@@ -760,6 +760,7 @@ async function route() {
     else if (section === 'tv' && /^\d+$/.test(value)) await renderShow(value, params.get('watch') === '1', requestId);
     else if (section === 'about') renderAbout();
     else if (section === 'account') await cfAccount.renderAccount();
+    else if (section === 'watchlist') await cfAccount.renderWatchlist(requestId);
     else if (section === 'library') await cfAccount.renderLibrary();
     else if (section === 'admin') await cfAccount.renderAdmin();
     else throw new Error('A página que você procura não existe.');
@@ -844,7 +845,8 @@ document.addEventListener('fullscreenchange', () => {
   if (state.tvMode?.fullscreenActive && !document.fullscreenElement) exitTvMode(true);
 });
 function createChefeflixAccount(url, key) {
-  let client, session = null, current = null, loadFailed = false, adminPage = 1, view = 'watchlist';
+  let client, session = null, current = null, loadFailed = false, adminPage = 1, view = 'watching';
+  let listFilter='all';
   let progress = null;
   let authMode = 'login';
   const progressLimit = 86400;
@@ -873,6 +875,33 @@ function createChefeflixAccount(url, key) {
   .cf-gate-panel .cf-msg{min-height:0;margin:12px 0 0}.cf-gate-panel .cf-msg:empty{display:none}
   @media(max-width:760px){.cf-gate{grid-template-columns:minmax(0,1fr);align-content:center;gap:24px;padding:24px 18px;max-width:500px}.cf-gate-intro h1{font-size:24px;margin:16px 0 0;letter-spacing:-.02em}.cf-gate-brand{font-size:36px}.cf-gate-brand .brand-mark{width:34px;height:34px}.cf-gate-panel{border-radius:16px;padding:24px}.cf-gate-panel h2{font-size:28px;margin-bottom:20px}}
   `;
+
+  css.textContent+=`
+    .desktop-nav{gap:clamp(14px,1.8vw,30px)}
+    @media(min-width:821px) and (max-width:1080px){.site-header{padding:0 18px;gap:12px}.desktop-nav{gap:12px;font-size:12px}.site-header .search-form{max-width:150px}}
+    .cf-saved-page{padding:calc(var(--header-height,76px) + 45px) clamp(20px,5vw,76px) 64px;max-width:1680px;margin:auto;min-height:76vh}
+    .cf-saved-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:30px}
+    .cf-saved-head h1{font-size:clamp(34px,4.8vw,62px);font-weight:800;letter-spacing:-.05em;line-height:1.05;margin:0 0 10px;color:#fff}
+    .cf-saved-head p{color:#aaa9b5;font-size:14px;margin:0}
+    .cf-saved-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .cf-saved-filter{border:1px solid #343441;border-radius:999px;padding:9px 17px;background:#151821;color:#d5d4df;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+    .cf-saved-filter[aria-pressed="true"]{background:#8b7cff;color:#0c0b12;border-color:#8b7cff}
+    .cf-saved-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:clamp(11px,1.5vw,22px);align-items:start}
+    .cf-saved-page .cf-card{position:relative;border:0;border-radius:12px;background:transparent;overflow:visible}
+    .cf-saved-page .cf-card a{display:block;border-radius:11px;outline-offset:3px}
+    .cf-saved-page .cf-card img,.cf-saved-page .cf-poster-null{border-radius:10px;background:#20212c;box-shadow:0 8px 24px #0003}
+    .cf-saved-page .cf-card-copy{padding:11px 2px 2px}
+    .cf-saved-page .cf-card-copy strong{font-size:15px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    .cf-saved-page .cf-card-copy small{font-size:12px;color:#a3a5b5;margin:5px 0 3px}
+    .cf-saved-page .cf-card .cf-row{padding:0;position:absolute;right:7px;top:7px}
+    .cf-saved-page .cf-card button{border:1px solid #ffffff30;border-radius:8px;background:#090a10e8;color:#fff;padding:7px 10px;min-height:32px;font-size:11px}
+    .cf-saved-page .cf-card button:hover{background:#302740}
+    .cf-saved-page .cf-card a:hover img{filter:brightness(1.12)}
+    .cf-saved-empty{min-height:280px;display:grid;justify-items:center;align-content:center;text-align:center;gap:14px;border:1px dashed #373346;border-radius:18px;background:#13131c;padding:24px}
+    .cf-saved-empty h2{font-size:22px;line-height:1.2;margin:0;color:#fff}
+    .cf-saved-empty p{color:#b8b7c2;margin:0;max-width:380px}
+    @media(max-width:700px){.cf-saved-page{padding:calc(var(--header-height,66px) + 25px) 16px 48px}.cf-saved-head{display:grid;gap:18px;margin-bottom:20px}.cf-saved-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}.cf-saved-page .cf-card-copy strong{font-size:14px}.cf-saved-filter{padding:8px 14px}.cf-saved-page .cf-card button{min-height:32px}}
+  `;
   document.head.append(css);
   const button = (label, attr='', primary=false) => `<button type="button" class="button ${primary?'button-violet':'button-secondary'}" ${attr}>${esc(label)}</button>`;
   const shell = (title, body) => `<section class="cf-account"><h1>${esc(title)}</h1>${body}<p class="cf-msg" data-cf-message role="status"></p></section>`;
@@ -887,6 +916,7 @@ function createChefeflixAccount(url, key) {
       let a=nav.querySelector('[data-cf-nav]');
       if(!a){a=document.createElement('a');a.href='#/account';a.dataset.cfNav='1';a.dataset.nav='account';a.className='cf-link';nav.append(a);}
       a.textContent=session?'Minha conta':'Entrar';
+      let saved=nav.querySelector('[data-cf-saved-nav]');if(!saved){saved=document.createElement('a');saved.href='#/watchlist';saved.dataset.cfSavedNav='1';saved.dataset.nav='watchlist';saved.className='cf-link';saved.textContent='Minha Lista';nav.insertBefore(saved,a);}saved.hidden=!session;
     }
   }
   refreshNav();
@@ -901,7 +931,7 @@ function createChefeflixAccount(url, key) {
   }).catch(()=>{loadFailed=true;});
   const requireClient=async()=>{await ready;if(loadFailed||!client)throw Error('Serviço de conta indisponível. Recarregue a página.');};
   const requireUser=async()=>{await requireClient();if(!own())throw Error('Entre na sua conta para continuar.');};
-  const accountMenu=()=>`<div class="cf-row">${link('#/library','Minha lista e histórico')}${admin()?link('#/admin','Painel admin'):''}${button('Sair','data-cf-logout')}</div>`;
+  const accountMenu=()=>`<div class="cf-row">${link('#/watchlist','Minha Lista')}${link('#/library','Histórico')}${admin()?link('#/admin','Painel admin'):''}${button('Sair','data-cf-logout')}</div>`;
   function renderGate() {
     document.body.classList.add('cf-auth-gate');setTitle(authMode==='signup'?'Criar conta':'Entrar');
     const signup=authMode==='signup';
@@ -930,15 +960,22 @@ function createChefeflixAccount(url, key) {
     return `<article class="cf-card"><a href="${target}">${poster}<div class="cf-card-copy"><strong>${esc(r.title)}</strong><small>${label}${r.status==='watched'?' · Assistido':r.progress_seconds!=null?' · Parou aprox. '+formatProgress(r.progress_seconds):''}</small></div></a><div class="cf-row">${kind==='watchlist'?`<button type="button" data-cf-remove-list="${type}:${id}">Remover</button>`:`<button type="button" data-cf-change-status="${itemKey(r)}" data-status="${r.status==='watched'?'watching':'watched'}">${r.status==='watched'?'Marcar para continuar':'Marcar assistido'}</button><button type="button" data-cf-remove-history="${itemKey(r)}">Remover</button>`}</div></article>`;
   }
   function distinctShows(data){const seen=new Set();return data.filter(r=>{let k=r.media_type+':'+r.tmdb_id;if(seen.has(k))return false;seen.add(k);return true;});}
+  async function renderWatchlist(requestId=state.requestId) {
+    setActiveNav('watchlist');setTitle('Minha Lista');await ready;if(requestId!==state.requestId||!own())return;
+    app.innerHTML=`<section class="cf-saved-page"><div class="cf-saved-head"><div><h1>Minha Lista</h1><p data-cf-list-count>Carregando títulos salvos…</p></div><div class="cf-saved-filters" aria-label="Filtrar títulos salvos">${[['all','Todos'],['movie','Filmes'],['tv','Séries']].map(([key,label])=>`<button class="cf-saved-filter" type="button" data-cf-list-filter="${key}" aria-pressed="${listFilter===key}">${label}</button>`).join('')}</div></div><div data-cf-saved-items><p>Carregando...</p></div><p class="cf-msg" data-cf-message role="status"></p></section>`;
+    const holder=app.querySelector('[data-cf-saved-items]'), counter=app.querySelector('[data-cf-list-count]');
+    try{const data=await rows('watchlist');if(!holder.isConnected||requestId!==state.requestId)return;const visible=data.filter(r=>listFilter==='all'||r.media_type===listFilter);counter.textContent=visible.length===1?'1 título salvo':visible.length+' títulos salvos';holder.innerHTML=visible.length?`<div class="cf-saved-grid">${visible.map(r=>card(r,'watchlist')).join('')}</div>`:`<div class="cf-saved-empty"><h2>${data.length?'Nenhum título nesse filtro':'Sua lista está vazia'}</h2><p>${data.length?'Escolha outro filtro para ver seus títulos.':'Adicione filmes e séries à sua lista para encontrá-los aqui quando quiser.'}</p>${data.length?'<button type="button" class="button button-secondary" data-cf-list-filter="all">Ver todos</button>':link('#/','Explorar catálogo')}</div>`;
+    }catch(err){if(holder.isConnected){counter.textContent='Não foi possível carregar a lista';holder.textContent=fail(err);}}
+  }
   async function renderLibrary() {
-    setActiveNav('account');setTitle('Minha lista');await ready;
+    setActiveNav('account');setTitle('Histórico');await ready;
     if(!session){app.innerHTML=shell('Minha lista',`<p>Entre para acessar seus títulos salvos.</p>${link('#/account','Entrar')}`);return;}
-    app.innerHTML=shell('Sua biblioteca',`${accountMenu()}<div class="cf-tabs">${[['watchlist','Minha Lista'],['watching','Continuar assistindo'],['watched','Já assistidos']].map(([k,t])=>`<button class="button ${view===k?'button-violet active':'button-secondary'}" type="button" data-cf-tab="${k}">${t}</button>`).join('')}</div><div id="cf-library-items"><p>Carregando...</p></div>`);
+    app.innerHTML=shell('Histórico',`${accountMenu()}<div class="cf-tabs">${[['watching','Continuar assistindo'],['watched','Já assistidos']].map(([k,t])=>`<button class="button ${view===k?'button-violet active':'button-secondary'}" type="button" data-cf-tab="${k}">${t}</button>`).join('')}</div><div id="cf-library-items"><p>Carregando...</p></div>`);
     const panel=document.querySelector('#cf-library-items');try{const data=await rows(view==='watchlist'?'watchlist':'watch_history',view==='watchlist'?null:view);if(!panel.isConnected)return;panel.innerHTML=data.length?`<div class="cf-list">${data.map(r=>card(r,view)).join('')}</div>`:'<p>Você ainda não tem títulos nesta seção.</p>';}catch(e){if(panel.isConnected)panel.textContent=fail(e);}
   }
   async function mountHome(requestId) {
     await ready;if(!own()||requestId!==state.requestId)return;
-    try{const [history,list]=await Promise.all([rows('watch_history','watching'),rows('watchlist')]);if(requestId!==state.requestId||!own())return;const target=app.querySelector('.home-rails');if(!target)return;const old=target.querySelector('.cf-home');old?.remove();if(!history.length&&!list.length)return;const section=document.createElement('div');section.className='cf-home';section.innerHTML=`${history.length?`<section class="rail"><div class="rail-head"><h2>Continuar assistindo</h2><a href="#/library" data-cf-home-tab="watching">Ver todos →</a></div><div class="cf-list">${distinctShows(history).slice(0,6).map(r=>card(r,'watching')).join('')}</div></section>`:''}${list.length?`<section class="rail"><div class="rail-head"><h2>Minha Lista</h2><a href="#/library" data-cf-home-tab="watchlist">Ver todos →</a></div><div class="cf-list">${list.slice(0,6).map(r=>card(r,'watchlist')).join('')}</div></section>`:''}`;target.prepend(section);}catch{}
+    try{const [history,list]=await Promise.all([rows('watch_history','watching'),rows('watchlist')]);if(requestId!==state.requestId||!own())return;const target=app.querySelector('.home-rails');if(!target)return;const old=target.querySelector('.cf-home');old?.remove();if(!history.length&&!list.length)return;const section=document.createElement('div');section.className='cf-home';section.innerHTML=`${history.length?`<section class="rail"><div class="rail-head"><h2>Continuar assistindo</h2><a href="#/library" data-cf-home-tab="watching">Ver todos →</a></div><div class="cf-list">${distinctShows(history).slice(0,6).map(r=>card(r,'watching')).join('')}</div></section>`:''}${list.length?`<section class="rail"><div class="rail-head"><h2>Minha Lista</h2><a href="#/watchlist">Ver todos →</a></div><div class="cf-list">${list.slice(0,6).map(r=>card(r,'watchlist')).join('')}</div></section>`:''}`;target.prepend(section);}catch{}
   }
   const detailButtons=()=>`<button class="button button-secondary" type="button" data-cf-list>+ Minha Lista</button><button class="button button-secondary" type="button" data-cf-watched>Marcar como assistido</button><span class="cf-muted" data-cf-detail-msg role="status"></span>`;
   async function refreshDetail() {
@@ -1022,6 +1059,7 @@ function createChefeflixAccount(url, key) {
   }
   document.addEventListener('submit',handleForm);
   document.addEventListener('click',async e=>{
+    const filter=e.target.closest('[data-cf-list-filter]');if(filter){const val=filter.dataset.cfListFilter;if(['all','movie','tv'].includes(val)){listFilter=val;await renderWatchlist();}return;}
     const authSwitch=e.target.closest('[data-cf-auth-mode]');if(authSwitch){authMode=authSwitch.dataset.cfAuthMode;renderGate();return;}
     if(e.target.closest('[data-cf-reload]')){location.reload();return;}
     const el=e.target.closest('[data-cf-list],[data-cf-watched],[data-cf-logout],[data-cf-tab],[data-cf-home-tab],[data-cf-remove-list],[data-cf-change-status],[data-cf-remove-history],[data-cf-admin-page]');if(!el)return;
@@ -1033,10 +1071,10 @@ function createChefeflixAccount(url, key) {
       else if(el.hasAttribute('data-cf-logout')){if(progress){pauseProgress(progress);await persistProgress(progress);}await requireClient();const {error}=await client.auth.signOut();if(error)throw error;session=null;refreshNav();authMode='login';if(location.hash==='#/')route();else location.hash='#/';}
       else if(el.dataset.cfTab){view=el.dataset.cfTab;await renderLibrary();}
       else if(el.dataset.cfAdminPage){adminPage=Math.max(1,adminPage+Number(el.dataset.cfAdminPage));await renderAdmin();}
-      else {await requireUser();const raw=el.dataset.cfRemoveList||el.dataset.cfChangeStatus||el.dataset.cfRemoveHistory;const [type,id,season,ep]=raw.split(':');let q=el.dataset.cfRemoveList?client.from('watchlist').delete():el.dataset.cfRemoveHistory?client.from('watch_history').delete():client.from('watch_history').update({status:el.dataset.status,updated_at:new Date().toISOString()});q=q.eq('user_id',own()).eq('media_type',type).eq('tmdb_id',Number(id));if(!el.dataset.cfRemoveList)q=q.eq('season_number',Number(season)).eq('episode_number',Number(ep));const{error}=await q;if(error)throw error;if(currentRoute().parts[0]==='library')await renderLibrary();else await mountHome(state.requestId);}
+      else {await requireUser();const raw=el.dataset.cfRemoveList||el.dataset.cfChangeStatus||el.dataset.cfRemoveHistory;const [type,id,season,ep]=raw.split(':');let q=el.dataset.cfRemoveList?client.from('watchlist').delete():el.dataset.cfRemoveHistory?client.from('watch_history').delete():client.from('watch_history').update({status:el.dataset.status,updated_at:new Date().toISOString()});q=q.eq('user_id',own()).eq('media_type',type).eq('tmdb_id',Number(id));if(!el.dataset.cfRemoveList)q=q.eq('season_number',Number(season)).eq('episode_number',Number(ep));const{error}=await q;if(error)throw error;if(currentRoute().parts[0]==='watchlist')await renderWatchlist();else if(currentRoute().parts[0]==='library')await renderLibrary();else await mountHome(state.requestId);}
     }catch(error){msg(fail(error));}finally{el.disabled=false;}
   });
-  return {ready,isSignedIn:()=>!!session,renderGate,renderAccount,renderLibrary,renderAdmin,mountHome,detailButtons,setDetail,clearDetail,record};
+  return {ready,isSignedIn:()=>!!session,renderGate,renderAccount,renderWatchlist,renderLibrary,renderAdmin,mountHome,detailButtons,setDetail,clearDetail,record};
 }
 const cfAccount = createChefeflixAccount("https://zchpdmrlgmmfyocwvdmm.supabase.co", "sb_publishable_7XSuQhyZ5QS5OwzkNO9Ldw_3oz2OxgT");
 window.addEventListener('hashchange', route);
