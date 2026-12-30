@@ -7,6 +7,7 @@ const header = document.querySelector('#site-header');
 const menuButton = document.querySelector('#menu-button');
 const searchForm = document.querySelector('#search-form');
 const searchInput = document.querySelector('#search-input');
+document.body.classList.add('cf-auth-gate');
 
 const state = {
   requestId: 0,
@@ -745,6 +746,11 @@ async function route() {
   window.scrollTo({ top: 0 });
   loading();
   try {
+    await cfAccount.ready;
+    if(requestId!==state.requestId)return;
+    const signedIn=cfAccount.isSignedIn();
+    document.body.classList.toggle('cf-auth-gate',!signedIn);
+    if(!signedIn){cfAccount.renderGate();app.focus({preventScroll:true});return;}
     if (!section) await renderHome(requestId);
     else if (section === 'search') await renderSearch(params.get('q')?.trim() || '', requestId);
     else if (section === 'browse' && ['movie', 'tv', 'trending'].includes(value)) await renderBrowse(value, requestId);
@@ -840,11 +846,33 @@ document.addEventListener('fullscreenchange', () => {
 function createChefeflixAccount(url, key) {
   let client, session = null, current = null, loadFailed = false, adminPage = 1, view = 'watchlist';
   let progress = null;
+  let authMode = 'login';
   const progressLimit = 86400;
   const esc = escapeHtml;
   const css = document.createElement('style');
   css.textContent = `.cf-account{max-width:1150px;margin:0 auto;padding:110px 24px 50px}.cf-account h1{font-size:clamp(28px,4vw,48px);margin:0 0 12px}.cf-account h2{margin:24px 0 12px}.cf-account p{color:#b7b9c3;line-height:1.6}.cf-box{background:#151821;border:1px solid #303441;border-radius:16px;padding:20px;margin:18px 0}.cf-form{display:grid;gap:12px;max-width:440px}.cf-form label{font-size:13px;font-weight:600;display:grid;gap:6px}.cf-form input{width:100%;border:1px solid #363b49;background:#0c0f17;color:#f8f8fc;padding:12px;border-radius:8px;font:inherit}.cf-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.cf-msg{font-size:13px;margin-top:10px;color:#c4b5fd!important;min-height:1em}.cf-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}.cf-tabs button.active{background:#7443e1;color:white}.cf-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:15px}.cf-card{min-width:0;background:#151821;border:1px solid #303441;border-radius:12px;overflow:hidden}.cf-card a{display:block}.cf-card img{width:100%;aspect-ratio:2/3;object-fit:cover;display:block}.cf-card-copy{padding:10px}.cf-card-copy strong{display:block;line-height:1.3}.cf-card-copy small{color:#a3a6b1;display:block;margin:6px 0}.cf-card .cf-row{padding:0 10px 10px}.cf-card button{font-size:12px;min-height:34px;border:1px solid #343a4b;background:#202431;color:#fff;border-radius:7px;padding:6px 9px;cursor:pointer}.cf-poster-null{aspect-ratio:2/3;background:#242732;display:grid;place-items:center;color:#a4a6b2}.cf-admin-users{display:grid;gap:12px}.cf-user{border:1px solid #303441;background:#151821;border-radius:12px;padding:16px;min-width:0}.cf-user strong{overflow-wrap:anywhere;display:block}.cf-user .cf-form{display:flex;align-items:end;flex-wrap:wrap;margin-top:12px}.cf-user .cf-form label{flex:1;min-width:180px}.cf-user .cf-form button{white-space:nowrap}.cf-home{margin:16px 0 34px}.cf-home .cf-list{grid-template-columns:repeat(auto-fill,minmax(138px,1fr))}.cf-detail-note{margin-top:10px!important}.cf-link{white-space:nowrap}.cf-muted{color:#b7b9c3;font-size:13px}@media(max-width:700px){.cf-account{padding:90px 16px 35px}.cf-list{grid-template-columns:repeat(2,minmax(0,1fr))}.cf-home .cf-list{grid-template-columns:repeat(2,minmax(0,1fr))}.cf-user .cf-form{display:grid}.cf-box{padding:15px}}`;
   css.textContent+=' .cf-progress{padding:14px;margin:12px 0;display:grid;gap:8px}.cf-progress strong{color:#d8c8ff;font-size:18px}.cf-progress input{max-width:100px;background:#0c0f17;color:white;padding:8px;border:1px solid #363b49;border-radius:6px}.cf-progress p{margin:0}.cf-progress small{color:#b7b9c3}.cf-progress label{display:flex;align-items:center;gap:6px}';
+  css.textContent+=`
+  body.cf-auth-gate{background:#080a0f;color:#f8f8fc}
+  body.cf-auth-gate #site-header,body.cf-auth-gate .site-footer{display:none!important}
+  body.cf-auth-gate #app{padding:0!important;margin:0!important;min-height:100dvh;max-width:none!important;width:100%}
+  .cf-gate{min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,480px);align-items:center;gap:clamp(32px,7vw,110px);max-width:1200px;margin:auto;padding:clamp(28px,6vw,90px);position:relative;isolation:isolate}
+  .cf-gate:before{content:'';position:fixed;inset:0;z-index:-1;background:radial-gradient(ellipse at 15% 35%,#372065 0,transparent 47%),radial-gradient(ellipse at 88% 85%,#201333 0,transparent 40%),#080a0f}
+  .cf-gate-brand{display:inline-flex;align-items:center;gap:12px;font-weight:900;letter-spacing:.03em;font-size:clamp(34px,5vw,66px);line-height:1;color:white}
+  .cf-gate-brand .brand-mark{width:44px;height:44px;flex:none}
+  .cf-gate-intro h1{font-size:clamp(30px,4vw,56px);letter-spacing:-.04em;line-height:1.08;margin:32px 0 0;font-weight:750;color:white;max-width:540px}
+  .cf-gate-panel{width:100%;box-sizing:border-box;border:1px solid #343044;background:#13131d;padding:clamp(24px,4vw,42px);border-radius:22px;box-shadow:0 24px 90px #0007}
+  .cf-gate-panel h2{font-size:32px;letter-spacing:-.03em;margin:0 0 24px;line-height:1.2;color:#fff}
+  .cf-gate-panel .cf-form{max-width:none;gap:19px}
+  .cf-gate-panel .cf-form label{font-size:14px;color:#e2dded;gap:8px}
+  .cf-gate-panel .cf-form input{font-size:16px;min-height:52px;border-radius:10px;background:#0d0e16;border-color:#393545}
+  .cf-gate-panel .cf-form input:focus{outline:2px solid #9b72fd;outline-offset:1px}
+  .cf-gate-panel .cf-form .button{min-height:54px;width:100%;justify-content:center;font-size:16px;margin-top:5px}
+  .cf-gate-switch{margin:18px 0 0;color:#b7b4c1;font-size:14px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .cf-gate-switch button{background:none;border:0;color:#c4b5fd;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:8px 2px}
+  .cf-gate-panel .cf-msg{min-height:0;margin:12px 0 0}.cf-gate-panel .cf-msg:empty{display:none}
+  @media(max-width:760px){.cf-gate{grid-template-columns:minmax(0,1fr);align-content:center;gap:24px;padding:24px 18px;max-width:500px}.cf-gate-intro h1{font-size:24px;margin:16px 0 0;letter-spacing:-.02em}.cf-gate-brand{font-size:36px}.cf-gate-brand .brand-mark{width:34px;height:34px}.cf-gate-panel{border-radius:16px;padding:24px}.cf-gate-panel h2{font-size:28px;margin-bottom:20px}}
+  `;
   document.head.append(css);
   const button = (label, attr='', primary=false) => `<button type="button" class="button ${primary?'button-violet':'button-secondary'}" ${attr}>${esc(label)}</button>`;
   const shell = (title, body) => `<section class="cf-account"><h1>${esc(title)}</h1>${body}<p class="cf-msg" data-cf-message role="status"></p></section>`;
@@ -853,7 +881,7 @@ function createChefeflixAccount(url, key) {
   const itemKey = (m) => `${m.media_type}:${m.tmdb_id}:${m.season_number||0}:${m.episode_number||0}`;
   const own = () => session?.user?.id;
   const msg = (value, el) => { const out=el||document.querySelector('[data-cf-message]')||document.querySelector('[data-cf-detail-msg]'); if(out) out.textContent=value; };
-  const fail = e => (e?.message || 'Não foi possível concluir. Tente novamente.').slice(0,240);
+  const fail = e => e?.message==='Invalid login credentials'?'E-mail ou senha incorretos.':(e?.message || 'Não foi possível concluir. Tente novamente.').slice(0,240);
   function refreshNav() {
     for(const nav of header.querySelectorAll('.desktop-nav, .mobile-menu nav')){
       let a=nav.querySelector('[data-cf-nav]');
@@ -866,21 +894,27 @@ function createChefeflixAccount(url, key) {
     client = createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
     const initial=await client.auth.getSession();session=initial.data.session;
     client.auth.onAuthStateChange((event, next)=>{
-      if(session?.user?.id!==next?.user?.id) { progress=null; } session=next;
-      setTimeout(refreshNav,0);
+      const previousUser=session?.user?.id;if(previousUser!==next?.user?.id) { progress=null; } session=next;
+      setTimeout(()=>{refreshNav();if(previousUser&&!next)route();},0);
     });
     refreshNav();
   }).catch(()=>{loadFailed=true;});
   const requireClient=async()=>{await ready;if(loadFailed||!client)throw Error('Serviço de conta indisponível. Recarregue a página.');};
   const requireUser=async()=>{await requireClient();if(!own())throw Error('Entre na sua conta para continuar.');};
   const accountMenu=()=>`<div class="cf-row">${link('#/library','Minha lista e histórico')}${admin()?link('#/admin','Painel admin'):''}${button('Sair','data-cf-logout')}</div>`;
+  function renderGate() {
+    document.body.classList.add('cf-auth-gate');setTitle(authMode==='signup'?'Criar conta':'Entrar');
+    const signup=authMode==='signup';
+    app.innerHTML=`<section class="cf-gate"><div class="cf-gate-intro"><div class="cf-gate-brand"><span class="brand-mark" aria-hidden="true"><i></i><b></b></span><span>CHEFEFLIX</span></div><h1>Seus filmes e séries, em um só lugar.</h1></div><div class="cf-gate-panel"><h2>${signup?'Crie sua conta':'Entrar'}</h2>${loadFailed?'<p>Não foi possível conectar. Recarregue a página para tentar novamente.</p><button class="button button-violet" type="button" data-cf-reload>Tentar novamente</button>':`<form class="cf-form" data-cf-form="${signup?'signup':'login'}">${signup?'<label>Nome de usuário<input name="username" required minlength="2" maxlength="50" autocomplete="nickname" placeholder="Seu nome de usuário"></label>':''}<label>E-mail<input name="email" required type="email" autocomplete="email" placeholder="Seu e-mail"></label><label>Senha<input name="password" required type="password" ${signup?'minlength="10" maxlength="72" autocomplete="new-password"':'autocomplete="current-password"'} placeholder="Sua senha"></label><button class="button button-violet" type="submit">${signup?'Criar conta':'Entrar'}</button></form><p class="cf-msg" data-cf-message role="status"></p><p class="cf-gate-switch">${signup?'Já tem uma conta?':'Ainda não tem conta?'} <button type="button" data-cf-auth-mode="${signup?'login':'signup'}">${signup?'Entrar':'Criar conta'}</button></p>`}</div></section>`;
+  }
+  function enterHome(){authMode='login';if(location.hash==='#/')route();else location.hash='#/';}
   async function renderAccount() {
     setActiveNav('account');setTitle('Minha conta');await ready;
     if(loadFailed){app.innerHTML=shell('Minha conta','<p>Serviço de conta indisponível. Recarregue a página.</p>');return;}
     if(session){
       app.innerHTML=shell('Minha conta',`<div class="cf-box"><p>Conectado como <strong>${esc(session.user.user_metadata?.username||session.user.email||'')}</strong></p>${accountMenu()}</div><div class="cf-box"><h2>Alterar minha senha</h2><form class="cf-form" data-cf-form="password"><label>Nova senha<input name="password" required type="password" minlength="10" maxlength="72" autocomplete="new-password"></label><label>Confirme a nova senha<input name="confirm" required type="password" minlength="10" maxlength="72" autocomplete="new-password"></label><button class="button button-violet" type="submit">Salvar senha</button></form></div>`);
     }else{
-      app.innerHTML=shell('Bem-vindo ao CHEFEFLIX',`<div class="cf-box"><h2>Entrar</h2><form class="cf-form" data-cf-form="login"><label>E-mail<input name="email" required type="email" autocomplete="email"></label><label>Senha<input name="password" required type="password" autocomplete="current-password"></label><button class="button button-violet" type="submit">Entrar</button></form></div><div class="cf-box"><h2>Criar conta</h2><form class="cf-form" data-cf-form="signup"><label>Nome de usuário<input name="username" required minlength="2" maxlength="50" autocomplete="nickname"></label><label>E-mail<input name="email" required type="email" autocomplete="email"></label><label>Senha<input name="password" required type="password" minlength="10" maxlength="72" autocomplete="new-password"></label><button class="button button-violet" type="submit">Criar conta</button></form></div>`);
+      renderGate();
     }
   }
   async function rows(table, status) {
@@ -980,27 +1014,29 @@ function createChefeflixAccount(url, key) {
     const f=e.target.closest('form[data-cf-form]');if(!f)return;e.preventDefault();const submit=f.querySelector('button[type=submit]');if(submit.disabled)return;submit.disabled=true;
     const data=new FormData(f),password=String(data.get('password')||''), mode=f.dataset.cfForm, output=f.closest('.cf-user')?.querySelector('.cf-msg');
     try{await requireClient();let res;const email=String(data.get('email')||'').trim();
-      if(mode==='login'){res=await client.auth.signInWithPassword({email,password});if(res.error)throw res.error;session=res.data.session;refreshNav();location.hash='#/library';}
-      else if(mode==='signup'){const username=String(data.get('username')||'').trim();if(username.length<2||username.length>50)throw Error('Informe um nome de usuário entre 2 e 50 caracteres.');res=await client.auth.signUp({email,password,options:{data:{username}}});if(res.error)throw res.error;session=res.data.session;f.reset();if(session){refreshNav();location.hash='#/library';}else msg('Conta criada. Entre com seu e-mail e senha.');}
+      if(mode==='login'){res=await client.auth.signInWithPassword({email,password});if(res.error)throw res.error;session=res.data.session;refreshNav();enterHome();}
+      else if(mode==='signup'){const username=String(data.get('username')||'').trim();if(username.length<2||username.length>50)throw Error('Informe um nome de usuário entre 2 e 50 caracteres.');res=await client.auth.signUp({email,password,options:{data:{username}}});if(res.error)throw res.error;session=res.data.session;f.reset();if(session){refreshNav();enterHome();}else{authMode='login';renderGate();msg('Conta criada. Entre com seu e-mail e senha.');}}
       else if(mode==='password'){if(password!==String(data.get('confirm')))throw Error('As senhas não coincidem.');res=await client.auth.updateUser({password});if(res.error)throw res.error;f.reset();msg('Senha alterada.');}
       else if(mode==='admin-reset'){await adminRequest({action:'reset',userId:f.dataset.user,password});f.reset();msg('Senha redefinida com sucesso.',output);}
     }catch(err){msg(fail(err),output);}finally{submit.disabled=false;}
   }
   document.addEventListener('submit',handleForm);
   document.addEventListener('click',async e=>{
+    const authSwitch=e.target.closest('[data-cf-auth-mode]');if(authSwitch){authMode=authSwitch.dataset.cfAuthMode;renderGate();return;}
+    if(e.target.closest('[data-cf-reload]')){location.reload();return;}
     const el=e.target.closest('[data-cf-list],[data-cf-watched],[data-cf-logout],[data-cf-tab],[data-cf-home-tab],[data-cf-remove-list],[data-cf-change-status],[data-cf-remove-history],[data-cf-admin-page]');if(!el)return;
     if(el.dataset.cfHomeTab){view=el.dataset.cfHomeTab;return;}
     if(el.disabled)return;el.disabled=true;
     try{
       if(el.hasAttribute('data-cf-list'))await toggleList();
       else if(el.hasAttribute('data-cf-watched')){await ready;if(!own()){location.hash='#/account';return;}await record(el.dataset.status==='watched'?'watching':'watched',true);}
-      else if(el.hasAttribute('data-cf-logout')){if(progress){pauseProgress(progress);await persistProgress(progress);}await requireClient();const {error}=await client.auth.signOut();if(error)throw error;session=null;refreshNav();location.hash='#/account';renderAccount();}
+      else if(el.hasAttribute('data-cf-logout')){if(progress){pauseProgress(progress);await persistProgress(progress);}await requireClient();const {error}=await client.auth.signOut();if(error)throw error;session=null;refreshNav();authMode='login';if(location.hash==='#/')route();else location.hash='#/';}
       else if(el.dataset.cfTab){view=el.dataset.cfTab;await renderLibrary();}
       else if(el.dataset.cfAdminPage){adminPage=Math.max(1,adminPage+Number(el.dataset.cfAdminPage));await renderAdmin();}
       else {await requireUser();const raw=el.dataset.cfRemoveList||el.dataset.cfChangeStatus||el.dataset.cfRemoveHistory;const [type,id,season,ep]=raw.split(':');let q=el.dataset.cfRemoveList?client.from('watchlist').delete():el.dataset.cfRemoveHistory?client.from('watch_history').delete():client.from('watch_history').update({status:el.dataset.status,updated_at:new Date().toISOString()});q=q.eq('user_id',own()).eq('media_type',type).eq('tmdb_id',Number(id));if(!el.dataset.cfRemoveList)q=q.eq('season_number',Number(season)).eq('episode_number',Number(ep));const{error}=await q;if(error)throw error;if(currentRoute().parts[0]==='library')await renderLibrary();else await mountHome(state.requestId);}
     }catch(error){msg(fail(error));}finally{el.disabled=false;}
   });
-  return {ready,renderAccount,renderLibrary,renderAdmin,mountHome,detailButtons,setDetail,clearDetail,record};
+  return {ready,isSignedIn:()=>!!session,renderGate,renderAccount,renderLibrary,renderAdmin,mountHome,detailButtons,setDetail,clearDetail,record};
 }
 const cfAccount = createChefeflixAccount("https://zchpdmrlgmmfyocwvdmm.supabase.co", "sb_publishable_7XSuQhyZ5QS5OwzkNO9Ldw_3oz2OxgT");
 window.addEventListener('hashchange', route);
